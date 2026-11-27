@@ -39,6 +39,13 @@ export function txClock(tx: TxState | null, currentTime: number, duration: numbe
   return { t: tx.offset + (Number.isFinite(currentTime) ? currentTime : 0), d: tx.duration };
 }
 
+/** Vrai si la lecture a réellement atteint la fin du média (position ≥ 95 % de la durée connue). Un « ended »
+ * plus tôt n'est pas une fin : en lecture convertie, le flux continu émet « ended » quand le tampon se vide
+ * d'une interruption — l'épisode suivant automatique ne doit pas s'enclencher (fonction pure, testée). */
+export function reachedEnd(t: number, d: number, margin = 0.95): boolean {
+  return d > 0 && t >= d * margin;
+}
+
 /** Nouvelle position bornée à la durée connue (0 = pas de borne). */
 export function clampSeek(target: number, duration: number): number {
   const t = Math.max(0, target);

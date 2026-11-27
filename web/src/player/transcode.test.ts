@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clampSeek, parseTxInfo, txClock, txInfoUrl, txSubUrl, txUrl } from "./transcode";
+import { clampSeek, parseTxInfo, reachedEnd, txClock, txInfoUrl, txSubUrl, txUrl } from "./transcode";
 
 describe("conversion audio (bureau)", () => {
   it("URL /tx avec la position", () => {
@@ -32,5 +32,18 @@ describe("conversion audio (bureau)", () => {
     expect(clampSeek(-5, 100)).toBe(0);
     expect(clampSeek(500, 100)).toBe(99);
     expect(clampSeek(500, 0)).toBe(500);
+  });
+});
+
+describe("fin reelle d'un episode", () => {
+  it("reachedEnd : fin vraie seulement a 95 % de la duree connue", () => {
+    // Fin reelle : position au-dela de 95 % de la duree.
+    expect(reachedEnd(2380, 2485)).toBe(true);
+    expect(reachedEnd(2485, 2485)).toBe(true);
+    // « ended » d'un flux interrompu au milieu (tampon vide) : pas une fin.
+    expect(reachedEnd(30, 2485)).toBe(false);
+    expect(reachedEnd(2102, 2485)).toBe(false); // 84 %
+    // Duree inconnue (conversion sans sonde) : on ne saute pas d'episode tout seul.
+    expect(reachedEnd(100, 0)).toBe(false);
   });
 });

@@ -49,7 +49,7 @@ import { sendToDevice } from "@/cloud/handoff";
 import { useUi } from "@/state/ui";
 import { startScrobble, type Scrobbler } from "./trakt";
 import { loadSkips, skipOfferAt, type SkipSegment } from "./skip";
-import { canDecodeHevc, clampSeek, parseTxDiag, parseTxInfo, TX_LABEL, txBaseUrl, txClock, txDiagUrl, txInfoUrl, txSubUrl, txUrl, type TxDiag, type TxInfo, type TxState } from "./transcode";
+import { canDecodeHevc, clampSeek, parseTxDiag, parseTxInfo, reachedEnd, TX_LABEL, txBaseUrl, txClock, txDiagUrl, txInfoUrl, txSubUrl, txUrl, type TxDiag, type TxInfo, type TxState } from "./transcode";
 import { classifyFailure, planAudioRepair, planFallback, type Failure } from "./failure";
 import { playLog, urlInfo } from "./playlog";
 import { flattenOverlaps, fmtShiftMs, nudgeShift, parseVtt, shiftCues, type Cue } from "./subtitles";
@@ -766,11 +766,17 @@ export function PlayerHost() {
   // --- épisode suivant automatique ---
   useEffect(() => {
     if (state !== "ended" || !target || target.kind !== "episode" || !prefs.autoplayNext || !source) return;
+    // Fin réelle seulement : en lecture convertie, un « ended » au milieu n'est qu'un flux interrompu
+    // (le tampon se vide) — l'épisode ne doit pas changer tout seul (vu en séance réelle : saut d'épisode
+    // 10 secondes après l'ouverture).
+    const v = videoRef.current;
+    const { t, d } = txClock(txRef.current, v?.currentTime ?? 0, v?.duration ?? 0);
+    if (!reachedEnd(t, d)) return;
     let dead = false;
     void nextEpisodeTarget().then((nx) => { if (!dead && nx) usePlayer.getState().open(nx, "full"); });
     return () => { dead = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state]);
+  }, [state, cur.t]);
 
   // --- passer l'intro / le résumé / le générique (TheIntroDB) : bouton seulement, rien n'est sauté tout seul ---
   const [skips, setSkips] = useState<SkipSegment[]>([]);
