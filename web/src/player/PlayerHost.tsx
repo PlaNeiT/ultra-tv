@@ -129,6 +129,8 @@ export function PlayerHost() {
   // Bureau (ffmpeg) : pistes audio / sous-titres lues dans le fichier quand le navigateur ne les expose pas (MP4/MKV natif, flux converti).
   const [xinfo, setXinfo] = useState<TxInfo | null>(null);
   const xinfoKeyRef = useRef("");
+  /** Dernière sonde de pistes valable par média (le fournisseur refuse la sonde par intermittence : HTTP 500). */
+  const xinfoGoodRef = useRef<{ orig: string; info: TxInfo } | null>(null);
   const [xAudio, setXAudio] = useState(0);
   const [xText, setXText] = useState(-1);
   const [subFail, setSubFail] = useState(false);
@@ -1118,17 +1120,37 @@ export function PlayerHost() {
     }
     if (Number.isFinite(v.duration)) v.currentTime = Math.max(0, Math.min(v.duration, sec));
   }, [startCandidate, applySubs, selectSub, warmBase]);
-  /** Liste des pistes, demandée au proxy à l'ouverture du panneau (une connexion brève au fournisseur, pas pendant la lecture normale). */
+  /** Liste des pistes, demandée au proxy à l'ouverture du panneau (une connexion brève au fournisseur, pas pendant la lecture normale).
+   * Le fournisseur peut refuser la sonde par intermittence (HTTP 500 vus en séance réelle, une connexion de plus
+   * pendant la lecture) : deux réessais espacés, puis le dernier résultat valable de ce média reste affiché ;
+   * un échec n'empêche pas la réouverture du panneau de relancer la sonde. */
   useEffect(() => {
     const base = bridge()?.proxyBase;
     if (panel !== "tracks" || !target || target.kind === "live" || !bridge()?.transcode || !base) return;
     const orig = originUrl();
     if (!orig || xinfoKeyRef.current === orig) return;
     xinfoKeyRef.current = orig;
-    void fetch(txInfoUrl(base, orig), { headers: proxyHeaders() })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => { if (xinfoKeyRef.current === orig) setXinfo(parseTxInfo(j)); })
-      .catch(() => { if (xinfoKeyRef.current === orig) setXinfo(null); });
+    let dead = false;
+    const fail = (retries: number) => {
+      if (dead || xinfoKeyRef.current !== orig) return;
+      if (retries > 0) { window.setTimeout(() => { if (!dead && xinfoKeyRef.current === orig) tryOnce(retries - 1); }, 900); return; }
+      const good = xinfoGoodRef.current;
+      setXinfo(good && good.orig === orig ? good.info : null);
+      xinfoKeyRef.current = ""; // la réouverture du panneau relancera la sonde
+    };
+    const tryOnce = (retries: number) => {
+      void fetch(txInfoUrl(base, orig), { headers: proxyHeaders() })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((j) => {
+          if (dead || xinfoKeyRef.current !== orig) return;
+          const info = parseTxInfo(j);
+          if (info && (info.audio.length > 0 || info.subs.length > 0)) { xinfoGoodRef.current = { orig, info }; setXinfo(info); return; }
+          fail(retries);
+        })
+        .catch(() => fail(retries));
+    };
+    tryOnce(2);
+    return () => { dead = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [panel, target?.refId, target?.kind]);
 
