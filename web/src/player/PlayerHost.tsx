@@ -1010,6 +1010,7 @@ export function PlayerHost() {
         setSubLoading(false);
         if (cues.length === 0) throw new Error("empty");
         subCuesRef.current = cues; applySubs();
+        playLog("play.subs", { result: "ok", index: i, cues: cues.length });
         // Cache (borné) : la prochaine ouverture de ce média/piste sera instantanée.
         const entry = { [`${orig}#${i}`]: { cues, from: ss, at: Date.now() } };
         // Relu au moment d'écrire : l'instantané du début est périmé après plusieurs minutes d'extraction.
@@ -1022,6 +1023,12 @@ export function PlayerHost() {
       })
       .catch(() => {
         if (subReqRef.current?.token !== req.token) return; // remplaçée : la nouvelle sélection gère son état
+        // Le fournisseur refuse par intermittence (HTTP 502 vus en séance) : une relance, pas un échec sec.
+        if (retry) {
+          window.setTimeout(() => { if (subReqRef.current?.token === req.token) selectSub(i, false); }, 1200);
+          return;
+        }
+        playLog("play.subs", { result: "failed", index: i });
         subCuesRef.current = null; xTextRef.current = -1; setXText(-1); setSubFail(true); setSubLoading(false); applySubs();
       });
   }, [originUrl, applySubs, proxyHeaders, rememberTracks]);
@@ -1144,7 +1151,12 @@ export function PlayerHost() {
         .then((j) => {
           if (dead || xinfoKeyRef.current !== orig) return;
           const info = parseTxInfo(j);
-          if (info && (info.audio.length > 0 || info.subs.length > 0)) { xinfoGoodRef.current = { orig, info }; setXinfo(info); return; }
+          if (info && (info.audio.length > 0 || info.subs.length > 0)) {
+            xinfoGoodRef.current = { orig, info };
+            setXinfo(info);
+            playLog("play.tracks", { audio: info.audio.map((a) => `${a.i}:${a.lang}:${a.codec}`).join(" "), subs: info.subs.map((s) => `${s.i}:${s.lang}:${s.codec}`).join(" ") });
+            return;
+          }
           fail(retries);
         })
         .catch(() => fail(retries));
